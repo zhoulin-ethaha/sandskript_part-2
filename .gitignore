@@ -1,0 +1,22 @@
+__pycache__/
+
+# Runtime data -- captures, conversions, executed sprays, tile selections.
+# Real experiment output, not source; grows every run. Excluded the same way
+# sandskript_sybil_tracking_projecting excludes paths/ and presets/.
+data/in/
+data/compas/
+data/processed/
+data/executed/
+data/tiles/
+
+# Rhino autosave/backup copy of sybil_geo/surface.obj -- not read by any
+# script, only surface.obj is loaded (see view_utils.py / fixed_geometry.py).
+*.objbak
+
+# Zipped duplicate of archives/robot_model/CRB15000_10kg_152_v1/ -- the
+# unpacked folder beside it is what's kept; this is the same ~10 MB again,
+# zipped, and nothing reads it.
+archives/robot_model/*.zip
+
+# Office lock files (created while a .docx/.xlsx/.pptx is open elsewhere)
+~$*

@@ -1,0 +1,90 @@
+# The ROS bridge this repo talks to.
+#
+#   304_send_to_robot.py  ->  rosbridge (9190)  ->  RRC driver  ->  RAPID task  ->  GoFa
+#
+# Start it with `docker compose up` from this folder and leave the terminal
+# open. The code then connects to 127.0.0.1 -- the machine running THESE
+# containers -- never to the robot's own IP. The only place the robot's
+# address is entered is `robot_ip` below.
+#
+# *** PORTS AND NAMES ARE DELIBERATELY NOT THE DEFAULTS ***
+# Lin's repos (depth_cam-to-robot, sandskript_sybil_tracking_projecting)
+# ship the same three services on the standard 9090/11311 with the same
+# container names. Left as-is, whichever stack started second would fail
+# outright -- "container name already in use", "port already allocated".
+# So this stack is namespaced:
+#
+#   project name      sybil-rrc          (instead of the folder name, "docker")
+#   container names   sybil-rrc-*        (instead of bare ros-master etc.)
+#   rosbridge         host 9190 -> 9090  (Lin keeps 9090)
+#   roscore           host 11411 -> 11311 (Lin keeps 11311)
+#
+# INSIDE the compose network the containers still use the standard
+# 9090/11311 -- that's why ROS_MASTER_URI below is unchanged. Only the
+# left-hand side of each `ports:` mapping is ours, and it must agree with
+# ROS_BRIDGE_PORT / ROS_MASTER_PORT in ../network_config.py.
+#
+# Both stacks CAN now run at once, but only one may actually drive the
+# robot: the controller accepts a limited number of RRC connections, and
+# two drivers commanding the same arm is never what you want.
+#
+# No `version:` key -- obsolete in modern Docker Compose, only warns.
+
+name: sybil-rrc
+
+services:
+  ros-master:
+    image: compasrrc/compas_rrc_driver:v1.1.2
+    container_name: sybil-rrc-ros-master
+    environment:
+      - ROS_HOSTNAME=ros-master
+      - ROS_MASTER_URI=http://ros-master:11311
+    ports:
+      - "11411:11311"        # host 11411 -- Lin's stack keeps 11311
+    command:
+      - roscore
+
+  ros-bridge:
+    image: compasrrc/compas_rrc_driver:v1.1.2
+    container_name: sybil-rrc-ros-bridge
+    environment:
+      - ROS_HOSTNAME=ros-bridge
+      - ROS_MASTER_URI=http://ros-master:11311
+    ports:
+      - "9190:9090"          # host 9190 = network_config.ROS_BRIDGE_PORT
+    depends_on:
+      - ros-master
+    command:
+      - roslaunch
+      - --wait
+      - rosbridge_server
+      - rosbridge_websocket.launch
+      # 8 hours instead of the ~10 s default. rosbridge otherwise
+      # unregisters a quiet connection and the link dies on its own --
+      # which for an installation sitting idle between visitors is the
+      # normal case, not an edge one. Workaround for:
+      # https://github.com/RobotWebTools/rosbridge_suite/issues/138
+      - unregister_timeout:=28800
+
+  abb-driver:
+    image: compasrrc/compas_rrc_driver:v1.1.2
+    container_name: sybil-rrc-abb-driver
+    environment:
+      - ROS_HOSTNAME=abb-driver
+      - ROS_MASTER_URI=http://ros-master:11311
+    depends_on:
+      - ros-master
+    command:
+      - roslaunch
+      - --wait
+      - compas_rrc_driver
+      - bringup.launch
+      # THE ROBOT'S ADDRESS -- the one shown on the pendant, under network
+      # settings. 192.168.125.1 is the ABB service-port default, which is
+      # what a laptop plugged straight into the controller sees.
+      - robot_ip:=192.168.125.1
+      #- robot_ip:=host.docker.internal   # uncomment instead for RobotStudio
+      - robot_streaming_port:=30101
+      - robot_state_port:=30201
+      # Must match network_config.ROS_NAMESPACE ("/rob1").
+      - namespace:=rob1
